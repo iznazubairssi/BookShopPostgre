@@ -1,0 +1,71 @@
+_schema-version: "3.1"
+ID: BooKShopPostgre
+version: 1.0.0
+description: "A simple CAP project."
+parameters:
+  enable-parallel-deployments: true
+
+build-parameters:
+  before-all:
+    - builder: custom
+      commands:
+        - npx cds build --production
+
+modules:
+  # 1. Backend Service Module
+  - name: BooKShopPostgre-srv
+    type: nodejs
+    path: gen/srv
+    parameters:
+      buildpack: nodejs_buildpack
+    provides:
+      - name: srv-api
+        properties:
+          srv-url: ${default-url}
+    requires:
+      - name: Postgres-DB
+      - name: BooKShopPostgre-auth
+
+  # 2. Database Deployer Module
+  - name: BooKShopPostgre-db-deployer
+    type: hdb
+    path: gen/db
+    parameters:
+      buildpack: nodejs_buildpack
+    requires:
+      - name: Postgres-DB
+
+  # 3. Approuter / UI Module
+  - name: BooKShopPostgre-approuter
+    type: approuter.nodejs
+    path: app/
+    parameters:
+      keep-existing-routes: true
+      disk-quota: 256M
+      memory: 256M
+    requires:
+      - name: srv-api
+        group: destinations
+        properties:
+          name: srv-api
+          url: ~{srv-url}
+          forwardAuthToken: true
+      - name: BooKShopPostgre-auth
+
+resources:
+  - name: Postgres-DB
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: postgresql-db
+      service-plan: standard # Or the specific name of your Postgres service plan
+      service-name: Postgres-DB
+
+  - name: BooKShopPostgre-auth
+    type: org.cloudfoundry.managed-service
+    parameters:
+      service: xsuaa
+      service-plan: application
+      path: ./xs-security.json
+      config:
+        xsappname: BookShopPostgre-${org}-${space}
+        tenant-mode: dedicated
